@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Preflop Table Trainer</title>
+<meta name="description" content="RFI and 3-bet preflop trainer with a live table and mixed-strategy grading.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0E1116">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Preflop">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<style>
+  :root{
+    --bg:#0E1116; --panel:#151A21; --panel2:#1B212B; --line:#2A313C;
+    --txt:#E7ECF3; --muted:#8A93A2; --faint:#5B6472;
+    --raise:#34C98A; --raise-deep:#1E7D57;
+    --call:#4F9CE8; --fold:#E5654B; --custom:#E7B24C;
+    --felt1:#16332a; --felt2:#0f1a17; --felt-line:#24463b;
+    --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box} html,body{margin:0}
+  body{background:radial-gradient(1200px 600px at 50% -10%, #172029 0%, transparent 60%), var(--bg);
+    color:var(--txt); font-family:var(--sans); min-height:100vh; padding:20px 14px 56px;
+    display:flex; justify-content:center; -webkit-font-smoothing:antialiased;}
+  .wrap{width:100%; max-width:560px}
+
+  header{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap}
+  h1{font-size:14px; letter-spacing:.22em; text-transform:uppercase; font-weight:700; margin:0}
+  .sub{font-family:var(--mono); font-size:10.5px; color:var(--faint); letter-spacing:.04em}
+
+  .score{display:flex; gap:10px; margin-bottom:14px}
+  .stat{flex:1; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:9px 12px}
+  .stat .v{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:20px; font-weight:600}
+  .stat .k{font-family:var(--mono); font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); margin-top:2px}
+  .stat .v.good{color:var(--raise)} .stat .v.streak{color:var(--custom)}
+
+  /* ===== table ===== */
+  .tablewrap{position:relative; width:100%; aspect-ratio:10/8.4; margin-bottom:12px; user-select:none}
+  .felt{position:absolute; left:6%; right:6%; top:11%; bottom:13%;
+    background:radial-gradient(ellipse at 50% 38%, #1a3d31 0%, var(--felt1) 45%, var(--felt2) 100%);
+    border:2px solid var(--felt-line); border-radius:50% / 46%;
+    box-shadow:inset 0 0 40px rgba(0,0,0,.5), 0 8px 30px rgba(0,0,0,.35);}
+  .felt::after{content:""; position:absolute; left:9%; right:9%; top:12%; bottom:12%;
+    border:1px solid rgba(52,201,138,.14); border-radius:50% / 46%;}
+  .modechip{position:absolute; left:50%; top:34%; transform:translate(-50%,-50%);
+    font-family:var(--mono); font-size:10px; letter-spacing:.14em; text-transform:uppercase;
+    color:rgba(159,233,201,.55); pointer-events:none; text-align:center; line-height:1.7}
+  .seat{position:absolute; width:64px; transform:translate(-50%,-50%); text-align:center; transition:opacity .25s}
+  .seat .cards{display:flex; justify-content:center; gap:3px; height:34px; margin-bottom:3px; position:relative}
+  .cardback{width:23px; height:32px; border-radius:4px;
+    background:repeating-linear-gradient(45deg,#2b4a63 0 3px,#233d52 3px 6px);
+    border:1px solid #3a5a75; box-shadow:0 2px 5px rgba(0,0,0,.45); transition:transform .28s, opacity .28s}
+  .seat.folded .cardback{transform:translateY(-9px) rotate(9deg); opacity:.12}
+  .seat.folded .name{opacity:.35}
+  .herocard{width:30px; height:41px; border-radius:4px; background:#F4F1EA; border:1px solid #d8d3c6;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 3px 8px rgba(0,0,0,.5); font-family:var(--mono)}
+  .herocard .r{font-weight:700; font-size:15px; line-height:1; color:#1a1a1a}
+  .herocard .s{font-size:11px; line-height:1; color:#1a1a1a}
+  .herocard.red .r,.herocard.red .s{color:#b3243b}
+  .seat .name{font-family:var(--mono); font-size:9.5px; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--muted); background:rgba(14,17,22,.75); border:1px solid var(--line);
+    border-radius:99px; padding:2px 7px; display:inline-block; transition:.2s}
+  .seat.hero .name{color:#9fe9c9; border-color:rgba(52,201,138,.4)}
+  .seat.toact .name{color:var(--custom); border-color:rgba(231,178,76,.6); box-shadow:0 0 10px rgba(231,178,76,.35);
+    animation:pulse 1.1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 4px rgba(231,178,76,.2)}50%{box-shadow:0 0 12px rgba(231,178,76,.55)}}
+  .btnDisc{position:absolute; width:17px; height:17px; border-radius:50%; background:#F4F1EA; color:#1a1a1a;
+    font-family:var(--mono); font-weight:700; font-size:9px; display:flex; align-items:center; justify-content:center;
+    border:1px solid #c9c3b4; box-shadow:0 2px 4px rgba(0,0,0,.5); transform:translate(-50%,-50%); z-index:3}
+  .chips{position:absolute; transform:translate(-50%,-50%); display:flex; align-items:flex-end; gap:2px; z-index:2}
+  .chip{width:13px; height:13px; border-radius:50%; border:2px dashed rgba(255,255,255,.55); box-shadow:0 1px 3px rgba(0,0,0,.5);
+    opacity:0; transform:scale(.4); transition:opacity .22s, transform .22s}
+  .chip.show{opacity:1; transform:scale(1)}
+  .chip.blind{background:#5b8bb0}
+  .chip.raisec{background:#c0563e}
+  .chipstack{position:relative; width:13px; height:13px}
+  .chipstack .chip{position:absolute; left:0}
+
+  .actions{display:flex; gap:10px; margin-bottom:12px}
+  .act{flex:1; font-family:var(--mono); font-size:13.5px; letter-spacing:.06em; text-transform:uppercase; padding:15px 0;
+    border-radius:12px; cursor:pointer; border:1px solid var(--line); background:var(--panel2); color:var(--txt);
+    transition:.12s; font-weight:600;}
+  .act .kbd{display:block; font-size:9px; color:var(--faint); letter-spacing:.1em; margin-top:3px}
+  .act.raise:hover:not(:disabled){border-color:var(--raise-deep); background:#17251e; color:#fff}
+  .act.call:hover:not(:disabled){border-color:var(--call); background:#141f2b; color:#fff}
+  .act.fold:hover:not(:disabled){border-color:var(--fold); background:#241614; color:#fff}
+  .act:disabled{opacity:.42; cursor:default}
+  .act:focus-visible{outline:2px solid var(--raise); outline-offset:2px}
+  .hiddenbtn{display:none !important}
+
+  .fb{min-height:92px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:13px 15px;
+    margin-bottom:14px; display:flex; align-items:flex-start; gap:13px}
+  .fb.empty{color:var(--faint); font-family:var(--mono); font-size:12px; justify-content:center; align-items:center; min-height:92px}
+  .fb .badge{font-family:var(--mono); font-weight:700; font-size:12px; letter-spacing:.06em; text-transform:uppercase;
+    padding:6px 10px; border-radius:8px; white-space:nowrap; margin-top:1px}
+  .fb.right .badge{background:rgba(52,201,138,.15); color:var(--raise); border:1px solid rgba(52,201,138,.35)}
+  .fb.minor .badge{background:rgba(231,178,76,.15); color:var(--custom); border:1px solid rgba(231,178,76,.35)}
+  .fb.wrong .badge{background:rgba(229,101,75,.15); color:var(--fold); border:1px solid rgba(229,101,75,.35)}
+  .fb .detail{font-family:var(--mono); font-size:12px; line-height:1.5; color:var(--muted); text-align:left; flex:1}
+  .fb .detail b{color:var(--txt); font-weight:600}
+  .fb .why{color:var(--faint); margin-top:7px; font-size:11.5px; line-height:1.5}
+  .mixpill{display:inline-block; font-family:var(--mono); font-size:9.5px; font-weight:700; letter-spacing:.08em;
+    text-transform:uppercase; padding:3px 7px; border-radius:6px; margin-left:6px; vertical-align:middle}
+  .mixpill.mix3{background:rgba(52,201,138,.16); color:var(--raise); border:1px solid rgba(52,201,138,.4)}
+  .mixpill.mixC{background:rgba(79,156,232,.16); color:var(--call); border:1px solid rgba(79,156,232,.4)}
+  .mixpill.mixF{background:rgba(229,101,75,.16); color:var(--fold); border:1px solid rgba(229,101,75,.4)}
+  .mixpill.mix50{background:rgba(231,178,76,.16); color:var(--custom); border:1px solid rgba(231,178,76,.4)}
+  .mixpill.pure{background:var(--panel2); color:var(--muted); border:1px solid var(--line)}
+  .freqbar{display:flex; height:8px; border-radius:99px; overflow:hidden; margin:8px 0 4px; background:#0F141A; border:1px solid var(--line)}
+  .freqbar i{display:block; height:100%}
+  .freqbar .tb{background:var(--raise)} .freqbar .pt-call{background:var(--call)} .freqbar .pt-fold{background:var(--fold)}
+  .freqlab{font-family:var(--mono); font-size:10.5px; color:var(--faint)} .freqlab b{color:var(--txt)}
+
+  .nextbtn{width:100%; font-family:var(--mono); font-size:12px; letter-spacing:.08em; text-transform:uppercase; padding:12px;
+    border-radius:10px; border:1px solid var(--raise-deep); background:#15251d; color:var(--raise); cursor:pointer;
+    margin-bottom:18px; transition:.12s}
+  .nextbtn:hover{background:#1a2f25}
+
+  details{background:var(--panel); border:1px solid var(--line); border-radius:12px; margin-bottom:10px}
+  summary{font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
+    padding:13px 15px; cursor:pointer; list-style:none; display:flex; justify-content:space-between}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+"; color:var(--faint)} details[open] summary::after{content:"\2013"}
+  .cfg{padding:2px 15px 16px}
+  .cfglabel{font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); margin:8px 0 8px}
+  .cfglabel span{text-transform:none; letter-spacing:.02em; opacity:.75}
+  .chipsrow{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px}
+  .fchip{font-family:var(--mono); font-size:11px; letter-spacing:.05em; padding:6px 11px; border-radius:7px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--muted); cursor:pointer; transition:.12s}
+  .fchip[aria-pressed="true"]{background:rgba(52,201,138,.14); border-color:var(--raise-deep); color:var(--raise)}
+  details.spotcfg{background:#12171E; margin-bottom:8px}
+  details.spotcfg summary{font-size:10.5px; color:#9fe9c9; padding:10px 12px}
+  .tierrow{margin-bottom:8px}
+  .tierrow .lab{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:3px}
+  .tierrow .lab .name{font-family:var(--mono); font-size:10.5px; letter-spacing:.04em; color:var(--txt)}
+  .tierrow .lab .pct{font-family:var(--mono); font-size:10px; color:var(--faint)}
+  .tierrow textarea{width:100%; min-height:34px; resize:vertical; background:#0F141A; color:var(--txt); border:1px solid var(--line);
+    border-radius:7px; padding:7px 9px; font-family:var(--mono); font-size:11.5px; line-height:1.5}
+  .tierrow textarea:focus{outline:none; border-color:var(--raise-deep)} .tierrow textarea.err{border-color:var(--fold)}
+  .cfgbtns{display:flex; gap:8px; margin-top:6px}
+  .cfgbtn{font-family:var(--mono); font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted);
+    background:var(--panel2); border:1px solid var(--line); padding:8px 12px; border-radius:7px; cursor:pointer}
+  .cfgbtn:hover{color:var(--txt); border-color:var(--raise-deep)}
+  .hint{font-family:var(--mono); font-size:10.5px; color:var(--faint); text-align:center; line-height:1.6}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Preflop Table Trainer</h1>
+    <span class="sub">RFI + vs open \u00b7 50/50 blend</span>
+  </header>
+
+  <div class="score">
+    <div class="stat"><div class="v" id="sPlayed">0</div><div class="k">Hands</div></div>
+    <div class="stat"><div class="v good" id="sAcc">\u2014</div><div class="k">Accuracy</div></div>
+    <div class="stat"><div class="v streak" id="sStreak">0</div><div class="k">Streak</div></div>
+  </div>
+
+  <div class="tablewrap" id="tablewrap">
+    <div class="felt"></div>
+    <div class="modechip" id="modechip"></div>
+  </div>
+
+  <div class="actions">
+    <button class="act fold" id="bFold">Fold<span class="kbd">F</span></button>
+    <button class="act call" id="bCall">Call<span class="kbd">C</span></button>
+    <button class="act raise" id="bRaise">3-Bet<span class="kbd">R</span></button>
+    <button class="act raise hiddenbtn" id="bOpen">Open<span class="kbd">O</span></button>
+    <button class="act fold hiddenbtn" id="bFoldR">Fold<span class="kbd">F</span></button>
+  </div>
+
+  <div class="fb empty" id="fb">Action folds around\u2026</div>
+  <button class="nextbtn" id="bNext" style="display:none">Next hand \u25B8 <span style="color:var(--faint)">(space)</span></button>
+
+  <details>
+    <summary>Config &amp; ranges</summary>
+    <div class="cfg">
+      <div class="cfglabel">Mix / margin focus <span id="mixNote">\u2014 draw 3, show the trickiest</span></div>
+      <div class="chipsrow" id="mixFocus"></div>
+      <div class="cfglabel">RFI positions</div>
+      <div class="chipsrow" id="rfiFilter"></div>
+      <div class="cfglabel">vs-Open spots</div>
+      <div class="chipsrow" id="spotFilter"></div>
+      <div class="cfglabel">RFI ranges</div>
+      <div id="rfiEditors"></div>
+      <div class="cfglabel">vs-Open tiers <span>\u2014 % is the 3-bet frequency; untiered folds</span></div>
+      <div id="tierEditors"></div>
+      <div class="cfgbtns">
+        <button class="cfgbtn" id="bExport">Download my version</button>
+        <button class="cfgbtn" id="bDefaults">Restore defaults</button>
+        <button class="cfgbtn" id="bReset">Reset score</button>
+      </div>
+    </div>
+  </details>
+
+  <p class="hint">RFI hands: O / F \u00b7 vs-open hands: F / C / R \u00b7 Space for next.<br>Green = main line \u00b7 amber = valid minority line \u00b7 red = wrong.</p>
+</div>
+
+<script id="userdata" type="application/json">null</script>
+<script>
+"use strict";
+/* ================= core data ================= */
+var RANKS=["A","K","Q","J","T","9","8","7","6","5","4","3","2"];
+function ri(r){ return RANKS.indexOf(r); }
+var SUITSYM=["\u2660","\u2665","\u2666","\u2663"], SUITRED=[false,true,true,false];
+var WEIGHTS={};
+(function(){ for(var i=0;i<13;i++){ WEIGHTS[RANKS[i]+RANKS[i]]=6;
+  for(var j=0;j<13;j++){ if(i<j) WEIGHTS[RANKS[i]+RANKS[j]+"s"]=4; else if(i>j) WEIGHTS[RANKS[j]+RANKS[i]+"o"]=12; } } })();
+var HANDS=Object.keys(WEIGHTS);
+var PLAY_ORDER=["AA","KK","QQ","JJ","AKs","AQs","TT","AJs","AKo","KQs","99","AQo","KJs","QJs","JTs","88","ATs","AJo","KTs","KQo","QTs","J9s","T9s","98s","77","A9s","A8s","A7s","KJo","A5s","A6s","A4s","QJo","A3s","Q9s","A2s","JTo","T8s","97s","87s","76s","66","ATo","K9s","KTo","QTo","J8s","J9o","T9o","98o","86s","75s","65s","54s","A9o","55","A8o","A7o","K8s","A6o","A5o","K7s","44","A4o","K6s","Q8s","A3o","K5s","Q9o","K4s","A2o","K3s","33","K2s","T7s","22","T8o","96s","97o","87o","76o","64s","53s","43s","32s","K9o","Q7s","Q6s","Q5s","J7s","Q4s","J8o","Q3s","Q2s","85s","86o","74s","75o","65o","54o","42s","K8o","K7o","K6o","K5o","Q8o","K4o","K3o","K2o","J6s","J5s","J4s","T6s","J3s","T7o","J2s","95s","96o","63s","64o","52s","53o","43o","32o","Q7o","Q6o","Q5o","J7o","Q4o","Q3o","Q2o","T5s","T4s","T3s","T2s","94s","93s","84s","92s","85o","73s","74o","42o","J6o","J5o","J4o","T6o","J3o","J2o","95o","83s","82s","72s","62s","63o","52o","T5o","T4o","T3o","T2o","94o","93o","84o","92o","73o","83o","82o","72o","62o"];
+var MIX_LEVELS=[["Off",1],["Low",2],["Med",3],["High",5]];
+var ANIM_MS=240;
+
+/* ================= seats ================= */
+var SEATS=["UTG","UTG+1","MP","LJ","HJ","CO","BTN","SB","BB"]; // canonical action order
+// visual slots clockwise starting bottom-center (hero slot 0)
+var SLOTS=[
+  {x:50,y:93},{x:22.5,y:86},{x:5,y:62},{x:9,y:31},{x:30,y:12},
+  {x:70,y:12},{x:91,y:31},{x:95,y:62},{x:77.5,y:86}
+];
+function seatIdx(name){ for(var i=0;i<SEATS.length;i++){ if(SEATS[i]===name) return i; } return -1; }
+
+/* ================= RFI data ================= */
+var RFI_POS=["UTG","MP","HJ","CO","BTN","SB"];
+var RFI_DEFAULTS={
+  UTG:"66+, ATs+, KJs+, QJs, JTs, T9s, AJo+, KQo",
+  MP:"55+, A9s+, KTs+, QTs+, J9s+, T9s, 98s, ATo+, KJo+, QJo",
+  HJ:"44+, A7s+, A5s, K9s+, Q9s+, J9s+, T8s+, 98s, 87s, A9o+, KTo+, QJo",
+  CO:"22+, A2s+, K8s+, Q9s+, J8s+, T8s+, 97s+, 86s+, 76s, 65s, 54s, A8o+, KTo+, QTo+, JTo",
+  BTN:"22+, A2s+, K5s+, Q8s+, J8s+, T7s+, 96s+, 86s+, 75s+, 65s, 54s, A2o+, K9o+, Q9o+, J9o+, T9o",
+  SB:"22+, A2s+, K7s+, Q8s+, J8s+, T8s+, 97s+, 86s+, 76s, 65s, 54s, A7o+, A5o, K9o+, Q9o+, JTo"
+};
+
+/* ================= vs-open tier data ================= */
+var TIERS=[
+  {key:"t100", name:"100% \u00b7 3-bet"},{key:"t75", name:"75% \u00b7 3-bet"},{key:"t66", name:"66% \u00b7 3-bet"},
+  {key:"t50", name:"50 / 50"},{key:"t33", name:"33% \u00b7 3-bet"},{key:"t25", name:"25% \u00b7 3-bet"},
+  {key:"call", name:"Call (flat)"}
+];
+var SPOTS=[
+  {id:"UTG1vUTG", opener:"UTG", hero:"UTG+1", flat:false,
+   why:"EP vs EP \u2014 3-bet-or-fold, no flatting. Bluffs are the low-frequency 3-bets; everything else folds.",
+   t100:"AA, AKs, AKo, KK, KQs, QQ, KTs, A5s", t75:"AQs, AJs", t66:"JJ", t50:"ATs",
+   t33:"99, 22", t25:"KJs, QJs, JTs, T9s, 98s, 87s, 76s, 65s, 54s, A4s, A3s, A2s", call:""},
+  {id:"BTNvUTG", opener:"UTG", hero:"BTN", flat:true,
+   why:"IP vs a tight UTG open \u2014 small value 3-bet, wide flat. AKo/AQo/KQs are mostly FLATTED here.",
+   t100:"AA, KK, AKs", t75:"A5s", t66:"QQ",
+   t50:"AQs, AJs, ATs, JJ, JTs, TT, 99, 87s, 76s, 65s", t33:"88, 77, 66, 22",
+   t25:"A7s, A6s, AKo, KQs, AQo, QTs, T9s, 54s",
+   call:"33-55, A9s, A8s, A4s, A3s, A2s, KJs, KTs, K9s, Q9s, J9s, 98s, AJo, KJo"},
+  {id:"BTNvCO", opener:"CO", hero:"BTN", flat:true,
+   why:"IP vs a wide CO open \u2014 a big 50/50 band; 3-bet wide with value + blockers, flat the fringe.",
+   t100:"AA, AKs, AQs, AKo, KK, QQ", t75:"A9s, A6s, A5s, QJs, JTs, ATs", t66:"",
+   t50:"AJs, A8s, A7s, A4s, A3s, A2s, KQs, KJs, K9s, K8s, QTs, Q9s, AJo, KJo, JJ, J9s, TT, T9s, 99, 88, 87s, 77, 76s, 65s, 54s",
+   t33:"22-66", t25:"AQo, KQo, KTs, K7s, K6s, T8s",
+   call:"K5s-K2s, Q8s, Q7s, Q6s, Q5s, J8s, J7s, T7s, 98s, 86s, 75s, 64s, 53s, 43s, ATo, KTo, QTo, QJo, JTo"},
+  {id:"BBvBTN", opener:"BTN", hero:"BB", flat:true,
+   why:"BB closing vs a wide steal \u2014 polar 3-bet (value + blockers), flat very wide for the price.",
+   t100:"TT+, AKs, AQs, AJs, ATs, A6s, A5s, A4s, KQs, KJs, KTs, QJs, QTs, JTs, J9s, T9s, T8s, AKo, 76s",
+   t75:"54s", t66:"", t50:"A7s, K9s, AQo, KQo, Q9s, T7s, 99, 98s, 88", t33:"55, 66, 77", t25:"87s, 65s",
+   call:"A4o-AJo, K8o-KJo, Q9o-QJo, J9o, T9o, T8o, J2s-J8s, Q2s-Q8s, K2s-K8s, A2s, A3s, A8s, A9s, 22-44, 97s, 86s, 75s, 64s, 53s, 43s"}
+];
+
+/* ================= notation ================= */
+function addRangeTo(set,a,b){
+  if(a.length===2 && b.length===2){ var hi=ri(a[0]),lo=ri(b[0]); if(hi>lo){ var t=hi; hi=lo; lo=t; }
+    for(var i=hi;i<=lo;i++) set[RANKS[i]+RANKS[i]]=1; }
+  else { var hc=a[0], su=a[2]; var k1=ri(a[1]),k2=ri(b[1]); if(k1>k2){ var u=k1; k1=k2; k2=u; }
+    for(var k=k1;k<=k2;k++) set[hc+RANKS[k]+su]=1; }
+}
+function parseRange(str){
+  var set={}; var toks=(str||"").split(/[,\s]+/);
+  for(var n=0;n<toks.length;n++){
+    var tok=toks[n].trim(); if(!tok) continue;
+    var plus=false; if(tok.charAt(tok.length-1)==="+"){ plus=true; tok=tok.slice(0,-1); }
+    if(tok.indexOf("-")>-1){ var p=tok.split("-"); addRangeTo(set,p[0],p[1]); continue; }
+    if(tok.length===2 && tok[0]===tok[1]){ if(plus){ for(var i=ri(tok[0]);i>=0;i--) set[RANKS[i]+RANKS[i]]=1; } else set[tok]=1; }
+    else if(tok.length===3){ var hi=tok[0], lo=tok[1], su=tok[2];
+      if(plus){ for(var k=ri(hi)+1;k<=ri(lo);k++) set[hi+RANKS[k]+su]=1; } else set[hi+lo+su]=1; }
+    else if(tok.length===2){ set[tok[0]+tok[1]+"s"]=1; set[tok[0]+tok[1]+"o"]=1; }
+    else throw new Error("bad token: "+tok);
+  }
+  return set;
+}
+function combos(set){ var c=0; for(var h in set){ c+=WEIGHTS[h]||0; } return c; }
+
+/* ================= saved preferences ================= */
+function readUserData(){
+  try{
+    var el=document.getElementById("userdata"); if(!el) return null;
+    var d=JSON.parse(el.textContent||"null");
+    return (d && typeof d==="object") ? d : null;
+  }catch(e){ return null; }
+}
+
+/* ================= nearest playable relative (RFI) ================= */
+// Answers "where's the breakpoint in this hand's family?"
+// Pairs and kicker walks are always meaningful. The ladder walk (same shape,
+// both ranks up) only runs for connectors and one-gappers - real families
+// with a breakpoint. Wider gaps report "no similar hand" instead of a stretch.
+function nearestRelative(canon, set){
+  if(canon.length===2){                          // pair: tick up
+    for(var i=ri(canon[0])-1;i>=0;i--){ var c=RANKS[i]+RANKS[i]; if(set[c]) return {hand:c, how:"pair breakpoint"}; }
+    return null;
+  }
+  var hi=canon[0], lo=canon[1], su=canon[2];
+  // walk 1: keep high card + suitedness, improve the kicker (connectors skip this naturally)
+  for(var k=ri(lo)-1;k>ri(hi);k--){ var c1=hi+RANKS[k]+su; if(set[c1]) return {hand:c1, how:"kicker breakpoint"}; }
+  // walk 2: same shape, both ranks up - connectors (gap 0) and one-gappers only
+  var gap=ri(lo)-ri(hi);                          // 1 = connector, 2 = one-gapper
+  if(gap<=2){
+    for(var n=1; ri(hi)-n>=0; n++){
+      var c2=RANKS[ri(hi)-n]+RANKS[ri(lo)-n]+su;
+      if(set[c2]) return {hand:c2, how:(gap===1?"connector":"one-gapper")+" breakpoint"};
+    }
+  }
+  return null;
+}
+
+/* ================= grading models ================= */
+function acceptMap(tier, partner){
+  var m={};
+  if(tier==="t100"){ m["3-Bet"]="best"; }
+  else if(tier==="t75"||tier==="t66"){ m["3-Bet"]="best"; m[partner]="minority"; }
+  else if(tier==="t50"){ m["3-Bet"]="best"; m[partner]="best"; }
+  else if(tier==="t33"||tier==="t25"){ m[partner]="best"; m["3-Bet"]="minority"; }
+  else if(tier==="call"){ m["Call"]="best"; }
+  else { m["Fold"]="best"; }
+  return m;
+}
+function tierMeta(tier, partner){
+  var pl=partner.toLowerCase();
+  if(tier==="t100") return {tb:100, tag:"PURE 3-BET", cls:"pure", split:"always 3-bet", main:"3-bet"};
+  if(tier==="t75")  return {tb:75, tag:"MIXED 3-BET", cls:"mix3", split:"~75% 3-bet / 25% "+pl, main:"3-bet"};
+  if(tier==="t66")  return {tb:66, tag:"MIXED 3-BET", cls:"mix3", split:"~66% 3-bet / 34% "+pl, main:"3-bet"};
+  if(tier==="t50")  return {tb:50, tag:"50 / 50", cls:"mix50", split:"~50% 3-bet / 50% "+pl, main:null};
+  if(tier==="t33")  return {tb:33, tag:(partner==="Call"?"MIXED CALL":"MIXED FOLD"), cls:(partner==="Call"?"mixC":"mixF"), split:"~33% 3-bet / 67% "+pl, main:pl};
+  if(tier==="t25")  return {tb:25, tag:(partner==="Call"?"MIXED CALL":"MIXED FOLD"), cls:(partner==="Call"?"mixC":"mixF"), split:"~25% 3-bet / 75% "+pl, main:pl};
+  if(tier==="call") return {tb:0, tag:"CALL", cls:"pure", split:"always call", main:"call"};
+  return {tb:0, tag:"FOLD", cls:"pure", split:"always fold", main:"fold"};
+}
+function tierDifficulty(tier){ if(tier==="t50") return 2; if(tier==="t75"||tier==="t66"||tier==="t33"||tier==="t25") return 1; return 0; }
+
+/* ================= runtime state ================= */
+var RFI_SETS={}, RFI_MARGIN={}, rfiValid={}, activeRFI={};
+var VS_RT=[], vsValid={}, activeVS={};
+var mixN=3, played=0, correct=0, streak=0, current=null, answered=false, heroTurn=false;
+var USERDATA=null;
+var animTimers=[];
+for(var a0=0;a0<RFI_POS.length;a0++) activeRFI[RFI_POS[a0]]=true;
+for(var a1=0;a1<SPOTS.length;a1++) activeVS[SPOTS[a1].id]=true;
+
+function marginMap(setObj){
+  var m=[], dist={}, i, j;
+  for(i=0;i<PLAY_ORDER.length;i++) m.push(!!setObj[PLAY_ORDER[i]]);
+  for(i=0;i<PLAY_ORDER.length;i++){
+    var d=Infinity;
+    for(j=0;j<PLAY_ORDER.length;j++){ if(m[j]!==m[i]){ var dd=Math.abs(i-j); if(dd<d) d=dd; } }
+    dist[PLAY_ORDER[i]]=d;
+  }
+  return dist;
+}
+function buildAll(){
+  var i,t;
+  for(i=0;i<RFI_POS.length;i++){
+    var pos=RFI_POS[i], ta=document.getElementById("rfi-"+pos);
+    try{ RFI_SETS[pos]=parseRange(ta.value); RFI_MARGIN[pos]=marginMap(RFI_SETS[pos]); rfiValid[pos]=true; ta.classList.remove("err");
+      document.getElementById("rfipct-"+pos).textContent=(combos(RFI_SETS[pos])/1326*100).toFixed(1)+"%";
+    }catch(e){ rfiValid[pos]=false; ta.classList.add("err"); }
+  }
+  VS_RT=[];
+  for(i=0;i<SPOTS.length;i++){
+    var sp=SPOTS[i], ok=true, sets={};
+    for(t=0;t<TIERS.length;t++){
+      var key=TIERS[t].key, el=document.getElementById("r-"+sp.id+"-"+key);
+      if(!el){ sets[key]={}; continue; }
+      try{ sets[key]=parseRange(el.value); el.classList.remove("err");
+        document.getElementById("pct-"+sp.id+"-"+key).textContent=combos(sets[key])?(combos(sets[key])+"c"):"";
+      }catch(e2){ ok=false; el.classList.add("err"); }
+    }
+    vsValid[sp.id]=ok;
+    if(ok){
+      var tierOf={}, h, ti;
+      for(var hh=0;hh<HANDS.length;hh++){
+        h=HANDS[hh]; var found="fold";
+        for(ti=0;ti<TIERS.length;ti++){ var k=TIERS[ti].key; if(sets[k][h]){ found=k; break; } }
+        tierOf[h]=found;
+      }
+      VS_RT.push({id:sp.id, opener:sp.opener, hero:sp.hero, flat:sp.flat, why:sp.why,
+                  partner:sp.flat?"Call":"Fold", tierOf:tierOf});
+    }
+  }
+}
+
+/* ================= dealing ================= */
+function drawOne(){
+  var a=Math.floor(Math.random()*52), b;
+  do{ b=Math.floor(Math.random()*52); }while(b===a);
+  var c1={r:Math.floor(a/4), s:a%4}, c2={r:Math.floor(b/4), s:b%4};
+  var hi=c1, lo=c2; if(hi.r>lo.r){ var t=hi; hi=lo; lo=t; }
+  var canon=(c1.r===c2.r)?RANKS[c1.r]+RANKS[c2.r]:RANKS[hi.r]+RANKS[lo.r]+(c1.s===c2.s?"s":"o");
+  return {canon:canon, cards:[hi,lo]};
+}
+function rfiPool(){ var p=[]; for(var i=0;i<RFI_POS.length;i++){ var x=RFI_POS[i]; if(activeRFI[x]&&rfiValid[x]) p.push(x); } return p; }
+function vsPool(){ var p=[]; for(var i=0;i<VS_RT.length;i++){ if(activeVS[VS_RT[i].id]) p.push(VS_RT[i]); } return p; }
+
+function deal(){
+  clearAnim();
+  var rp=rfiPool(), vp=vsPool();
+  var fb=document.getElementById("fb");
+  if(rp.length===0 && vp.length===0){ current=null; fb.className="fb empty"; fb.textContent="Nothing enabled \u2014 pick positions or spots in Config."; return; }
+  var useRFI = (vp.length===0) ? true : (rp.length===0) ? false : (Math.random()<0.5);
+
+  if(useRFI){
+    var pos=rp[Math.floor(Math.random()*rp.length)];
+    var dm=RFI_MARGIN[pos], best=null, bestD=Infinity;
+    for(var k=0;k<mixN;k++){ var c=drawOne(); var d=dm[c.canon];
+      if(d<bestD || (d===bestD && Math.random()<0.5)){ best=c; bestD=d; } }
+    current={mode:"rfi", heroSeat:pos, canon:best.canon, cards:best.cards,
+             inRange:!!RFI_SETS[pos][best.canon], dist:bestD};
+  }else{
+    var spot=vp[Math.floor(Math.random()*vp.length)];
+    var bs=null, bD=-1;
+    for(var k2=0;k2<mixN;k2++){ var c2=drawOne(); var df=tierDifficulty(spot.tierOf[c2.canon]);
+      if(df>bD || (df===bD && Math.random()<0.5)){ bs=c2; bD=df; } }
+    current={mode:"vs", spot:spot, heroSeat:spot.hero, canon:bs.canon, cards:bs.cards, tier:spot.tierOf[bs.canon]};
+  }
+  answered=false; heroTurn=false;
+  renderTable();
+  setButtons();
+  fb.className="fb empty"; fb.textContent="Action folds around\u2026";
+  document.getElementById("bNext").style.display="none";
+  runAnimation();
+}
+
+/* ================= table rendering ================= */
+function slotFor(canonIdx, heroIdx){ return ((canonIdx-heroIdx)%9+9)%9; }
+function midpoint(s, frac){ // point between seat slot position and table center
+  var cx=50, cy=48;
+  return {x:s.x+(cx-s.x)*frac, y:s.y+(cy-s.y)*frac};
+}
+var seatEls={}, chipEls={};
+function renderTable(){
+  var wrap=document.getElementById("tablewrap");
+  // clear previous seats/chips/button
+  var olds=wrap.querySelectorAll(".seat,.btnDisc,.chips"); 
+  for(var i=olds.length-1;i>=0;i--) olds[i].parentNode.removeChild(olds[i]);
+  seatEls={}; chipEls={};
+  var heroIdx=seatIdx(current.heroSeat);
+  document.getElementById("modechip").innerHTML = current.mode==="rfi"
+    ? "RFI \u00b7 folds to you"
+    : current.spot.opener+" opens \u00b7 you: "+current.spot.hero;
+  for(var s=0;s<9;s++){
+    var slot=SLOTS[slotFor(s,heroIdx)];
+    var el=document.createElement("div"); el.className="seat"+(s===heroIdx?" hero":"");
+    el.style.left=slot.x+"%"; el.style.top=slot.y+"%";
+    var cardsHtml;
+    if(s===heroIdx){
+      cardsHtml="";
+      for(var ci=0;ci<2;ci++){
+        var c=current.cards[ci];
+        cardsHtml+='<div class="herocard'+(SUITRED[c.s]?" red":"")+'"><span class="r">'+RANKS[c.r]+'</span><span class="s">'+SUITSYM[c.s]+'</span></div>';
+      }
+    }else{
+      cardsHtml='<div class="cardback"></div><div class="cardback"></div>';
+    }
+    el.innerHTML='<div class="cards">'+cardsHtml+'</div><span class="name">'+SEATS[s]+'</span>';
+    wrap.appendChild(el); seatEls[s]=el;
+  }
+  // dealer button next to BTN seat, toward center
+  var btnSlot=SLOTS[slotFor(seatIdx("BTN"),heroIdx)];
+  var bp=midpoint(btnSlot,0.30);
+  var disc=document.createElement("div"); disc.className="btnDisc"; disc.textContent="D";
+  disc.style.left=bp.x+"%"; disc.style.top=bp.y+"%"; wrap.appendChild(disc);
+  // blind chips (posted immediately, shown after a beat)
+  addChips(seatIdx("SB"), heroIdx, 1, "blind");
+  addChips(seatIdx("BB"), heroIdx, 1, "blind");
+}
+function addChips(canonSeat, heroIdx, count, cls){
+  var wrap=document.getElementById("tablewrap");
+  var slot=SLOTS[slotFor(canonSeat,heroIdx)];
+  var p=midpoint(slot,0.34);
+  var holder=document.createElement("div"); holder.className="chips";
+  holder.style.left=p.x+"%"; holder.style.top=p.y+"%";
+  var html="";
+  for(var i=0;i<count;i++){
+    html+='<span class="chipstack" style="width:13px;height:'+(13+i*0)+'px"><span class="chip '+cls+'" style="bottom:'+(i*4)+'px"></span></span>';
+  }
+  holder.innerHTML=html;
+  wrap.appendChild(holder);
+  chipEls[canonSeat]=holder;
+  // reveal on next frame
+  setTimeout(function(){ var cs=holder.querySelectorAll(".chip"); for(var q=0;q<cs.length;q++) cs[q].classList.add("show"); },30);
+  return holder;
+}
+
+/* ================= animation ================= */
+function clearAnim(){ for(var i=0;i<animTimers.length;i++) clearTimeout(animTimers[i]); animTimers=[]; }
+function later(fn, ms){ animTimers.push(setTimeout(fn, ms)); }
+function runAnimation(){
+  var heroIdx=seatIdx(current.heroSeat);
+  var steps=[]; // {seat, act:"fold"|"raise"}
+  if(current.mode==="rfi"){
+    for(var s=0;s<heroIdx;s++) steps.push({seat:s, act:"fold"});
+  }else{
+    var openIdx=seatIdx(current.spot.opener);
+    for(var s2=0;s2<openIdx;s2++) steps.push({seat:s2, act:"fold"});
+    steps.push({seat:openIdx, act:"raise"});
+    for(var s3=openIdx+1;s3<heroIdx;s3++) steps.push({seat:s3, act:"fold"});
+  }
+  var t=420; // beat after blinds post
+  for(var i=0;i<steps.length;i++){
+    (function(st){
+      later(function(){
+        if(st.act==="fold"){ seatEls[st.seat].classList.add("folded"); }
+        else { addChips(st.seat, heroIdx, 3, "raisec"); }
+      }, t);
+    })(steps[i]);
+    t+=ANIM_MS;
+  }
+  later(function(){
+    heroTurn=true;
+    seatEls[heroIdx].classList.add("toact");
+    setActs(true);
+    var fb=document.getElementById("fb");
+    fb.className="fb empty";
+    fb.textContent = current.mode==="rfi" ? "Folds to you \u2014 open or fold?" : "Your action \u2014 fold, call, or 3-bet?";
+  }, t+80);
+}
+
+/* ================= buttons ================= */
+function setButtons(){
+  var vs = current.mode==="vs";
+  document.getElementById("bFold").classList.toggle("hiddenbtn", !vs);
+  document.getElementById("bCall").classList.toggle("hiddenbtn", !vs);
+  document.getElementById("bRaise").classList.toggle("hiddenbtn", !vs);
+  document.getElementById("bOpen").classList.toggle("hiddenbtn", vs);
+  document.getElementById("bFoldR").classList.toggle("hiddenbtn", vs);
+  setActs(false);
+}
+function setActs(on){
+  var ids=["bFold","bCall","bRaise","bOpen","bFoldR"];
+  for(var i=0;i<ids.length;i++) document.getElementById(ids[i]).disabled=!on;
+}
+
+/* ================= answering ================= */
+function answer(name){
+  if(!current || answered || !heroTurn) return;
+  answered=true; setActs(false); clearAnim();
+  var heroIdx=seatIdx(current.heroSeat);
+  seatEls[heroIdx].classList.remove("toact");
+  var fb=document.getElementById("fb"), cls, badge, html;
+
+  if(current.mode==="rfi"){
+    var truthOpen=current.inRange;
+    var right=(name==="Open")===truthOpen;
+    if(right){ cls="right"; badge="Correct"; correct++; streak++; }
+    else { cls="wrong"; badge="Wrong"; streak=0; }
+    played++;
+    var verdict=truthOpen?"in range \u2192 <b>open</b>":"not in range \u2192 <b>fold</b>";
+    var edge=current.dist<=1?' <span style="color:var(--custom)">\u00b7 borderline</span>':"";
+    var rel="";
+    if(!truthOpen){
+      var nr=nearestRelative(current.canon, RFI_SETS[current.heroSeat]);
+      rel = nr ? '<div class="why">Nearest playable relative: <b>'+nr.hand+'</b> \u00b7 '+nr.how+'.</div>'
+               : '<div class="why">No similar hand opens from '+current.heroSeat+' \u2014 this family folds entirely.</div>';
+    }
+    html='<span class="badge">'+badge+'</span><span class="detail"><b>'+current.canon+'</b> RFI from <b>'+current.heroSeat+'</b> \u2014 '+verdict+'.'+edge+rel+'</span>';
+    if(name==="Open" && right) addChips(heroIdx, heroIdx, 3, "raisec");
+  }else{
+    var sp=current.spot, tier=current.tier, partner=sp.partner;
+    var meta=tierMeta(tier, partner), acc=acceptMap(tier, partner);
+    var q=acc[name];
+    if(q==="best"){ cls="right"; badge="Correct"; correct++; streak++; }
+    else if(q==="minority"){ cls="minor"; badge="Minority line"; correct++; streak++; }
+    else { cls="wrong"; badge="Wrong"; streak=0; }
+    played++;
+    var pick = q==="best" ? (tier==="t50"?"":"you played the main line")
+             : q==="minority" ? "you took the <b>minority</b> line \u2014 valid, but lean "+(meta.main||"")
+             : "not part of this hand\u2019s strategy";
+    var rem=100-meta.tb;
+    var remCls = partner==="Call" ? "pt-call" : "pt-fold";
+    if(tier==="call") remCls="pt-call"; if(tier==="fold") remCls="pt-fold";
+    var bar='<div class="freqbar"><i class="tb" style="width:'+meta.tb+'%"></i><i class="'+remCls+'" style="width:'+rem+'%"></i></div>';
+    var mainLine = tier==="t50" ? "either 3-bet or "+partner.toLowerCase()+" (50/50)"
+                 : meta.main ? "main line is <b>"+meta.main+"</b>" : "";
+    html='<span class="badge">'+badge+'</span><span class="detail"><b>'+current.canon+'</b> ('+sp.opener+'\u2192'+sp.hero+')'+
+      '<span class="mixpill '+meta.cls+'">'+meta.tag+'</span>'+bar+
+      '<span class="freqlab">'+meta.split+(mainLine?" \u00b7 "+mainLine:"")+'.</span>'+
+      (pick?'<div class="why">'+pick+'.</div>':"")+'<div class="why">'+sp.why+'</div></span>';
+    if(name==="3-Bet" && q) addChips(heroIdx, heroIdx, 5, "raisec");
+    else if(name==="Call" && q) addChips(heroIdx, heroIdx, 3, "blind");
+  }
+  fb.className="fb "+cls; fb.innerHTML=html;
+  updateScore();
+  var nb=document.getElementById("bNext"); nb.style.display="block"; nb.focus();
+}
+function updateScore(){
+  document.getElementById("sPlayed").textContent=played;
+  document.getElementById("sStreak").textContent=streak;
+  document.getElementById("sAcc").textContent = played?Math.round(correct/played*100)+"%":"\u2014";
+}
+function resetScore(){ played=0; correct=0; streak=0; updateScore(); }
+
+/* ================= config UI ================= */
+function buildConfig(){
+  var mbox=document.getElementById("mixFocus"); mbox.innerHTML="";
+  document.getElementById("rfiFilter").innerHTML="";
+  document.getElementById("spotFilter").innerHTML="";
+  document.getElementById("rfiEditors").innerHTML="";
+  document.getElementById("tierEditors").innerHTML="";
+  var m;
+  for(m=0;m<MIX_LEVELS.length;m++){
+    (function(lvl){
+      var c=document.createElement("button"); c.className="fchip"; c.textContent=lvl[0];
+      c.setAttribute("aria-pressed", lvl[1]===mixN?"true":"false");
+      c.onclick=function(){
+        mixN=lvl[1]; var kids=mbox.children;
+        for(var q=0;q<kids.length;q++) kids[q].setAttribute("aria-pressed", MIX_LEVELS[q][1]===mixN?"true":"false");
+        document.getElementById("mixNote").textContent = mixN===1?"\u2014 realistic, no skew":"\u2014 draw "+mixN+", show the trickiest";
+      };
+      mbox.appendChild(c);
+    })(MIX_LEVELS[m]);
+  }
+  var rf=document.getElementById("rfiFilter"), re=document.getElementById("rfiEditors");
+  for(m=0;m<RFI_POS.length;m++){
+    (function(pos){
+      var chip=document.createElement("button"); chip.className="fchip"; chip.textContent=pos;
+      chip.setAttribute("aria-pressed","true");
+      chip.onclick=function(){
+        if(activeRFI[pos]) delete activeRFI[pos]; else activeRFI[pos]=true;
+        chip.setAttribute("aria-pressed", activeRFI[pos]?"true":"false");
+      };
+      rf.appendChild(chip);
+      var row=document.createElement("div"); row.className="tierrow";
+      row.innerHTML='<div class="lab"><span class="name">'+pos+'</span><span class="pct" id="rfipct-'+pos+'"></span></div>'+
+        '<textarea id="rfi-'+pos+'" spellcheck="false"></textarea>';
+      re.appendChild(row);
+    })(RFI_POS[m]);
+  }
+  var sf=document.getElementById("spotFilter"), te=document.getElementById("tierEditors");
+  for(m=0;m<SPOTS.length;m++){
+    (function(sp){
+      var chip=document.createElement("button"); chip.className="fchip";
+      chip.textContent=sp.hero+" v "+sp.opener; chip.setAttribute("aria-pressed","true");
+      chip.onclick=function(){
+        if(activeVS[sp.id]) delete activeVS[sp.id]; else activeVS[sp.id]=true;
+        chip.setAttribute("aria-pressed", activeVS[sp.id]?"true":"false");
+      };
+      sf.appendChild(chip);
+      var det=document.createElement("details"); det.className="spotcfg";
+      var html='<summary>'+sp.opener+' \u25B6 '+sp.hero+' \u00b7 '+(sp.flat?"flat spot":"3-bet-or-fold")+'</summary><div style="padding:2px 12px 10px">';
+      for(var t=0;t<TIERS.length;t++){
+        var tier=TIERS[t];
+        if(tier.key==="call" && !sp.flat) continue;
+        html+='<div class="tierrow"><div class="lab"><span class="name">'+tier.name+'</span><span class="pct" id="pct-'+sp.id+'-'+tier.key+'"></span></div>'+
+          '<textarea id="r-'+sp.id+'-'+tier.key+'" spellcheck="false"></textarea></div>';
+      }
+      html+='</div>'; det.innerHTML=html; te.appendChild(det);
+    })(SPOTS[m]);
+  }
+}
+function loadDefaults(useUser){
+  var i,t;
+  for(i=0;i<RFI_POS.length;i++){
+    var pos=RFI_POS[i], uv=(useUser && USERDATA && USERDATA.rfi && typeof USERDATA.rfi[pos]==="string") ? USERDATA.rfi[pos] : null;
+    document.getElementById("rfi-"+pos).value = uv!==null ? uv : RFI_DEFAULTS[pos];
+  }
+  for(i=0;i<SPOTS.length;i++){
+    for(t=0;t<TIERS.length;t++){
+      var key=TIERS[t].key, el=document.getElementById("r-"+SPOTS[i].id+"-"+key);
+      if(!el) continue;
+      var tv=(useUser && USERDATA && USERDATA.tiers && USERDATA.tiers[SPOTS[i].id] && typeof USERDATA.tiers[SPOTS[i].id][key]==="string") ? USERDATA.tiers[SPOTS[i].id][key] : null;
+      el.value = tv!==null ? tv : (SPOTS[i][key]!==undefined ? SPOTS[i][key] : "");
+    }
+  }
+  buildAll();
+}
+function wireEditors(){
+  var i,t;
+  for(i=0;i<RFI_POS.length;i++) document.getElementById("rfi-"+RFI_POS[i]).addEventListener("input",buildAll);
+  for(i=0;i<SPOTS.length;i++){
+    for(t=0;t<TIERS.length;t++){
+      var el=document.getElementById("r-"+SPOTS[i].id+"-"+TIERS[t].key);
+      if(el) el.addEventListener("input",buildAll);
+    }
+  }
+}
+
+/* ================= export personalized copy ================= */
+function gatherConfig(){
+  var data={mixN:mixN, rfi:{}, tiers:{}}, i, t;
+  for(i=0;i<RFI_POS.length;i++) data.rfi[RFI_POS[i]]=document.getElementById("rfi-"+RFI_POS[i]).value;
+  for(i=0;i<SPOTS.length;i++){
+    data.tiers[SPOTS[i].id]={};
+    for(t=0;t<TIERS.length;t++){
+      var el=document.getElementById("r-"+SPOTS[i].id+"-"+TIERS[t].key);
+      if(el) data.tiers[SPOTS[i].id][TIERS[t].key]=el.value;
+    }
+  }
+  return data;
+}
+function buildExportHTML(){
+  var data=gatherConfig();
+  var clone=document.documentElement.cloneNode(true);
+  // strip runtime-generated DOM so the copy boots clean
+  var strip=["mixFocus","rfiFilter","spotFilter","rfiEditors","tierEditors"], i;
+  for(i=0;i<strip.length;i++){ var el=clone.querySelector("#"+strip[i]); if(el) el.innerHTML=""; }
+  var tw=clone.querySelector("#tablewrap");
+  if(tw){ var dyn=tw.querySelectorAll(".seat,.btnDisc,.chips"); for(i=dyn.length-1;i>=0;i--) dyn[i].parentNode.removeChild(dyn[i]); }
+  var mc=clone.querySelector("#modechip"); if(mc) mc.innerHTML="";
+  var fbEl=clone.querySelector("#fb"); if(fbEl){ fbEl.className="fb empty"; fbEl.innerHTML="Action folds around\u2026"; }
+  var nb=clone.querySelector("#bNext"); if(nb) nb.style.display="none";
+  var s1=clone.querySelector("#sPlayed"); if(s1) s1.textContent="0";
+  var s2=clone.querySelector("#sAcc"); if(s2) s2.textContent="\u2014";
+  var s3=clone.querySelector("#sStreak"); if(s3) s3.textContent="0";
+  var ud=clone.querySelector("#userdata");
+  if(ud) ud.textContent=JSON.stringify(data).replace(/<\//g,"<\\/");
+  return "<!DOCTYPE html>\n"+clone.outerHTML;
+}
+function exportCustom(){
+  try{
+    var out=buildExportHTML();
+    var blob=new Blob([out],{type:"text/html"});
+    var a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);
+    a.download="preflop-table-trainer-custom.html";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ try{ URL.revokeObjectURL(a.href); }catch(e){} if(a.parentNode) a.parentNode.removeChild(a); }, 600);
+    var eb=document.getElementById("bExport"), old=eb.textContent;
+    eb.textContent="Saved \u2713"; setTimeout(function(){ eb.textContent=old; }, 1400);
+  }catch(err){
+    var fb=document.getElementById("fb"); fb.className="fb wrong";
+    fb.textContent="Export failed: "+(err&&err.message?err.message:err);
+  }
+}
+
+/* ================= wiring ================= */
+function bindControls(){
+  document.getElementById("bFold").onclick=function(){ answer("Fold"); };
+  document.getElementById("bCall").onclick=function(){ answer("Call"); };
+  document.getElementById("bRaise").onclick=function(){ answer("3-Bet"); };
+  document.getElementById("bOpen").onclick=function(){ answer("Open"); };
+  document.getElementById("bFoldR").onclick=function(){ answer("Fold"); };
+  document.getElementById("bNext").onclick=function(){ deal(); };
+  document.getElementById("bDefaults").onclick=function(){ loadDefaults(false); };
+  document.getElementById("bReset").onclick=function(){ resetScore(); };
+  document.getElementById("bExport").onclick=function(){ exportCustom(); };
+  document.addEventListener("keydown",function(e){
+    if(e.target && e.target.tagName==="TEXTAREA") return;
+    var k=(e.key||"").toLowerCase();
+    if((k===" "||k==="enter") && answered){ e.preventDefault(); deal(); return; }
+    if(!current) return;
+    if(current.mode==="rfi"){
+      if(k==="o") answer("Open"); else if(k==="f") answer("Fold");
+    }else{
+      if(k==="f") answer("Fold"); else if(k==="c") answer("Call"); else if(k==="r") answer("3-Bet");
+    }
+  });
+}
+
+/* ================= init ================= */
+function boot(){
+  try{
+    USERDATA=readUserData();
+    if(USERDATA && typeof USERDATA.mixN==="number") mixN=USERDATA.mixN;
+    buildConfig();
+    if(mixN!==3) document.getElementById("mixNote").textContent = mixN===1 ? "\u2014 realistic, no skew" : "\u2014 draw "+mixN+", show the trickiest";
+    loadDefaults(true); wireEditors(); bindControls(); deal();
+  }
+  catch(err){ var fb=document.getElementById("fb"); if(fb){ fb.className="fb wrong"; fb.textContent="Startup error: "+(err&&err.message?err.message:err); } }
+}
+boot();
+window.addEventListener("load", function(){ if(!current) boot(); });
+</script>
+</body>
+</html>
